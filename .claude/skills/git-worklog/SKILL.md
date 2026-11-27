@@ -13,7 +13,7 @@ Build calendar entries from git activity. The user copies each row into a calend
 2. Read the day plans:
 
    ```sh
-   node .claude/skills/git-worklog/scripts/worklog.mts sessions --from 2026-10-12 --to 2026-10-29
+   npm run -s worklog -- sessions --from 2026-10-12 --to 2026-10-29
    ```
 
    Run it from the repository root. It calls the built tracker (`dist/index.js`, run `npm run build` if missing), converts times to local time, keeps only work commits (see Time model) and prints one plan per work day: a header with the day start, lunch, end and any carried WIP, then blocks of consecutive time per ticket (`block <start> | <hours> | <ticket> | <commits>`), then `ASK` lines. Each commit line shows the ticket and where it came from: `(commit)`, `(branch)`, `(none)` or `(wip)`. `SPLIT` marks a block over 4 h, `FOLD` a block that rounds to 0 h.
@@ -44,7 +44,7 @@ Build calendar entries from git activity. The user copies each row into a calend
 5. Write the entries to a JSON file in the scratchpad and render:
 
    ```sh
-   node .claude/skills/git-worklog/scripts/worklog.mts render --from 2026-10-12 --to 2026-10-29 --entries <scratchpad>/entries.json
+   npm run -s worklog -- render --from 2026-10-12 --to 2026-10-29 --entries <scratchpad>/entries.json
    ```
 
    Entry shape: `{"date": "2026-10-12", "start": "10:45", "sst": "SST-10746", "original": "...", "cs": "...", "hours": 3.5}`. The script rejects blocks over 4 h, non-quarter starts or durations, overlaps, unsorted rows, missing paragraphs and repeated Czech descriptions (Meeting rows excepted). Fix what it reports and rerun. It splits an entry that crosses midnight into two rows, one per calendar date, and appends `(část 1)` and `(část 2)` to the Czech paragraph, so write such an entry once with its real start date. On success it writes `reports/worklog-<from>_<to>.md` (`reports/worklog-<date>.md` for one day) and prints the entry count and total.

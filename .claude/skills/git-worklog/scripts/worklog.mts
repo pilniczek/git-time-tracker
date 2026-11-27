@@ -3,27 +3,45 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { Weekday, WorkHours, WorklogConfig } from '../../../../src/config.ts';
+import {
+  DEFAULT_DAY_BOUNDARY,
+  WEEKDAYS,
+  WIP,
+  at,
+  byWorkDate,
+  carriedWip,
+  clock,
+  hoursFor,
+  linkWipFollowUps,
+  localDate,
+  localTime,
+  nextDate,
+  parseRanges,
+  planBlocks,
+  splitSquash,
+  toLocalEvent,
+  workDate,
+  type Block,
+  type Interval,
+  type LocalEvent,
+  type WorkEventInput,
+} from '../../../../src/worktime.ts';
 
-interface TrackerEvent {
-  type: string;
-  timestamp: string;
-  repoName: string;
-  message?: string;
-  toBranch?: string;
-  branch?: string;
-}
+export {
+  at,
+  hoursFor,
+  linkWipFollowUps,
+  onWorkDay,
+  parseRanges,
+  splitSquash,
+  subtract,
+  workDate,
+  type LocalEvent,
+} from '../../../../src/worktime.ts';
 
-export interface LocalEvent {
-  at: Date;
-  repo: string;
-  type: string;
-  detail: string;
-  ticket: string;
-  ticketSource: 'commit' | 'branch' | 'none' | 'wip';
-  isCommit: boolean;
-  branch: string;
-  followUp?: LocalEvent;
-}
+export type DayHours = WorkHours;
+export type Config = WorklogConfig;
 
 export interface Entry {
   date: string;
@@ -34,30 +52,6 @@ export interface Entry {
   hours: number;
 }
 
-export interface DayHours {
-  start: string;
-  lunch: { start: string; minutes: number };
-}
-
-export interface Config {
-  dayBoundary?: string;
-  default?: DayHours;
-  days?: Partial<Record<Weekday, Partial<DayHours>>>;
-}
-
-type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
-
-export interface Interval {
-  from: Date;
-  to: Date;
-}
-
-interface Piece extends Interval {
-  ticket: string;
-  meeting: boolean;
-  commits: LocalEvent[];
-}
-
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../../..');
 const TRACKER_BIN = path.join(REPO_ROOT, 'dist/index.js');
 const CONFIG_DIR =
@@ -65,17 +59,9 @@ const CONFIG_DIR =
     ? path.join(process.env.APPDATA ?? path.join(os.homedir(), 'AppData', 'Roaming'), 'git-time-tracker')
     : path.join(os.homedir(), '.config', 'git-time-tracker');
 const CONFIG_FILE = path.join(CONFIG_DIR, 'config.json');
-const TICKET = /SST-\d+/;
-const WIP = /\bWIP\b/i;
-const QUARTER_MS = 15 * 60 * 1000;
-const MINUTE_MS = 60 * 1000;
 const MAX_BLOCK_HOURS = 4;
-const LONG_GAP_MINUTES = 120;
-const SQUASH_WINDOW_MS = 2 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
 const MEETING_ORIGINAL = 'Meeting';
-const DEFAULT_DAY_BOUNDARY = '05:00';
-const DAY_MS = 24 * 60 * MINUTE_MS;
-const WEEKDAYS: Weekday[] = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 
 function parseArgs(argv: string[]): Map<string, string> {
   const args = new Map<string, string>();
@@ -89,74 +75,6 @@ function requireArg(args: Map<string, string>, name: string): string {
   const value = args.get(name);
   if (!value) throw new Error(`--${name} is required`);
   return value;
-}
-
-function pad(n: number): string {
-  return String(n).padStart(2, '0');
-}
-
-function localDate(d: Date): string {
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-function localTime(d: Date): string {
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-export function at(date: string, time: string): Date {
-  const [y, m, d] = date.split('-').map(Number);
-  const [h, min] = time.split(':').map(Number);
-  return new Date(y, m - 1, d, h, min);
-}
-
-function nextDate(date: string): string {
-  const d = at(date, '00:00');
-  return localDate(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1));
-}
-
-export function workDate(d: Date, boundary: string): string {
-  const day = localDate(d);
-  return localTime(d) < boundary ? localDate(new Date(at(day, '00:00').getTime() - DAY_MS / 2)) : day;
-}
-
-export function onWorkDay(date: string, time: string, boundary: string): Date {
-  return time < boundary ? at(nextDate(date), time) : at(date, time);
-}
-
-function clock(d: Date, date: string): string {
-  return localDate(d) === date ? localTime(d) : `${localTime(d)} (${localDate(d)})`;
-}
-
-function roundQuarter(d: Date): Date {
-  return new Date(Math.round(d.getTime() / QUARTER_MS) * QUARTER_MS);
-}
-
-function minutes(i: Interval): number {
-  return (i.to.getTime() - i.from.getTime()) / MINUTE_MS;
-}
-
-function overlapMinutes(a: Interval, b: Interval): number {
-  const from = Math.max(a.from.getTime(), b.from.getTime());
-  const to = Math.min(a.to.getTime(), b.to.getTime());
-  return Math.max(0, to - from) / MINUTE_MS;
-}
-
-export function subtract(span: Interval, holes: Interval[]): Interval[] {
-  return holes
-    .filter((h) => overlapMinutes(span, h) > 0)
-    .sort((a, b) => a.from.getTime() - b.from.getTime())
-    .reduce<Interval[]>(
-      (parts, hole) => {
-        const last = parts.at(-1)!;
-        const before = { from: last.from, to: new Date(Math.min(last.to.getTime(), hole.from.getTime())) };
-        const after = {
-          from: new Date(Math.min(Math.max(last.from.getTime(), hole.to.getTime()), last.to.getTime())),
-          to: last.to,
-        };
-        return [...parts.slice(0, -1), before, after].filter((p) => minutes(p) > 0 || p.to === span.to);
-      },
-      [span],
-    );
 }
 
 function readTrackerConfig(): Record<string, unknown> {
@@ -222,66 +140,13 @@ function configCommand(args: Map<string, string>): void {
   console.log(`${CONFIG_FILE}\n${JSON.stringify(worklog)}`);
 }
 
-function readTracker(from: string, to: string): TrackerEvent[] {
+function readTracker(from: string, to: string): WorkEventInput[] {
   if (!existsSync(TRACKER_BIN)) throw new Error(`${TRACKER_BIN} missing - run npm run build in ${REPO_ROOT}`);
   const json = execFileSync('node', [TRACKER_BIN, '--from', from, '--to', to, '--format', 'json'], {
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
   });
   return JSON.parse(json);
-}
-
-export function toLocalEvent(event: TrackerEvent): LocalEvent {
-  const isCommit = event.type.startsWith('COMMIT');
-  const branch = event.branch ?? event.toBranch ?? '';
-  const fromCommit = isCommit ? event.message?.match(TICKET)?.[0] : undefined;
-  const fromBranch = branch.match(TICKET)?.[0];
-  const ticket = fromCommit ?? fromBranch ?? 'n/a';
-  const ticketSource = fromCommit ? 'commit' : fromBranch ? 'branch' : 'none';
-  return {
-    at: new Date(event.timestamp),
-    repo: event.repoName,
-    type: event.type,
-    detail: event.message ?? event.toBranch ?? '',
-    ticket,
-    ticketSource,
-    isCommit,
-    branch,
-  };
-}
-
-function isTemporary(e: LocalEvent): boolean {
-  return /^TMP\b/i.test(e.detail);
-}
-
-function isReplay(e: LocalEvent, earlier: LocalEvent[]): boolean {
-  return (
-    e.type === 'COMMIT' &&
-    !/^(fixup|amend|squash)!/.test(e.detail) &&
-    !WIP.test(e.detail) &&
-    earlier.some((o) => o.repo === e.repo && o.detail === e.detail)
-  );
-}
-
-function isAmendBurst(e: LocalEvent, all: LocalEvent[]): boolean {
-  return (
-    e.type === 'COMMIT_AMEND' &&
-    all.some(
-      (o) =>
-        o !== e &&
-        o.repo === e.repo &&
-        o.type === 'COMMIT_AMEND' &&
-        Math.abs(o.at.getTime() - e.at.getTime()) <= SQUASH_WINDOW_MS,
-    )
-  );
-}
-
-export function splitSquash(commits: LocalEvent[]): { work: LocalEvent[]; squash: LocalEvent[] } {
-  const sorted = [...commits].sort((a, b) => a.at.getTime() - b.at.getTime());
-  const squash = sorted.filter(
-    (e, i) => isTemporary(e) || isReplay(e, sorted.slice(0, i)) || isAmendBurst(e, sorted),
-  );
-  return { work: sorted.filter((e) => !squash.includes(e)), squash };
 }
 
 function parseDated(value: string | undefined): Map<string, string[]> {
@@ -294,82 +159,16 @@ function parseDated(value: string | undefined): Map<string, string[]> {
     }, new Map<string, string[]>());
 }
 
-function byWorkDate(events: LocalEvent[], boundary: string): Map<string, LocalEvent[]> {
-  return events.reduce((acc, e) => {
-    const date = workDate(e.at, boundary);
-    return acc.set(date, [...(acc.get(date) ?? []), e]);
-  }, new Map<string, LocalEvent[]>());
-}
-
-export function parseRanges(date: string, ranges: string[], boundary: string): Interval[] {
-  return ranges.map((range) => {
-    const [start, end] = range.split('-');
-    const from = onWorkDay(date, start, boundary);
-    const to = onWorkDay(date, end, boundary);
-    return { from, to: to < from ? new Date(to.getTime() + DAY_MS) : to };
-  });
-}
-
-function carryWip(commits: LocalEvent[], wip: LocalEvent | undefined): LocalEvent[] {
-  if (!wip) return commits;
-  const firstDone = commits.findIndex((c) => !WIP.test(c.detail));
-  return commits.map((c, i) =>
-    i <= firstDone && c.ticket === 'n/a' ? { ...c, ticket: wip.ticket, ticketSource: 'wip' } : c,
-  );
-}
-
-export function linkWipFollowUps(work: LocalEvent[]): LocalEvent[] {
-  return work.map((e, i) => {
-    if (!WIP.test(e.detail)) return e;
-    const followUp = work
-      .slice(i + 1)
-      .find((o) => o.repo === e.repo && o.branch === e.branch && !WIP.test(o.detail));
-    return followUp ? { ...e, followUp, ticket: followUp.ticket, ticketSource: followUp.ticketSource } : e;
-  });
-}
-
-function mergePieces(pieces: Piece[]): Piece[] {
-  return [...pieces]
-    .sort((a, b) => a.from.getTime() - b.from.getTime())
-    .reduce<Piece[]>((merged, piece) => {
-      const prev = merged.at(-1);
-      const joins =
-        prev && !prev.meeting && !piece.meeting && prev.ticket === piece.ticket &&
-        prev.to.getTime() === piece.from.getTime();
-      return joins
-        ? [...merged.slice(0, -1), { ...prev, to: piece.to, commits: [...prev.commits, ...piece.commits] }]
-        : [...merged, piece];
-    }, []);
-}
-
-function blockHours(piece: Piece, lunch: Interval): { start: Date; hours: number } {
-  const span = { from: roundQuarter(piece.from), to: roundQuarter(piece.to) };
-  return { start: span.from, hours: (minutes(span) - overlapMinutes(span, lunch)) / 60 };
-}
-
-function describeBlock(piece: Piece, lunch: Interval, date: string): string {
-  const { start, hours } = blockHours(piece, lunch);
-  const label = piece.meeting ? 'n/a meeting' : `${piece.ticket} | ${piece.commits.length} commits`;
+function describeBlock(block: Block, date: string): string {
+  const { start, hours } = block;
+  const label = block.meeting ? 'n/a meeting' : `${block.ticket} | ${block.commits.length} commits`;
   const action = hours > MAX_BLOCK_HOURS ? ' | SPLIT' : hours === 0 ? ' | FOLD' : '';
   const header = `block ${clock(start, date)} | ${hours} h | ${label}${action}`;
-  const lines = piece.commits.map(
-    (e) => {
-      const follow = e.followUp ? ` => ${localDate(e.followUp.at)} ${localTime(e.followUp.at)} ${e.followUp.detail}` : '';
-      return `  ${clock(e.at, date)} ${e.repo} ${e.type} ${e.ticket}(${e.ticketSource}) ${e.detail}${follow}`;
-    },
-  );
+  const lines = block.commits.map((e) => {
+    const follow = e.followUp ? ` => ${localDate(e.followUp.at)} ${localTime(e.followUp.at)} ${e.followUp.detail}` : '';
+    return `  ${clock(e.at, date)} ${e.repo} ${e.type} ${e.ticket}(${e.ticketSource}) ${e.detail}${follow}`;
+  });
   return [header, ...lines].join('\n');
-}
-
-export function hoursFor(config: Config, date: string, lunchOverride: string | undefined): DayHours {
-  const day = WEEKDAYS[at(date, '00:00').getDay()];
-  const weekday = config.days?.[day];
-  const lunch = lunchOverride
-    ? { start: lunchOverride.split('/')[0], minutes: Number(lunchOverride.split('/')[1]) }
-    : (weekday?.lunch ?? config.default?.lunch);
-  const start = weekday?.start ?? config.default?.start;
-  if (!start || !lunch) throw new Error(`no hours for ${day}: add worklog.default or worklog.days.${day} in ${CONFIG_FILE}`);
-  return { start, lunch };
 }
 
 export function planDay(
@@ -381,63 +180,14 @@ export function planDay(
   breaks: Interval[],
   wip: LocalEvent | undefined,
 ): string {
-  const lunchFrom = at(date, config.lunch.start);
-  const lunch = { from: lunchFrom, to: new Date(lunchFrom.getTime() + config.lunch.minutes * MINUTE_MS) };
-  const configured = at(date, startOverride ?? config.start);
+  const { lunch, early, blocks, asks } = planBlocks(date, commits, config, startOverride, meetings, breaks, wip);
   const first = commits[0].at;
-  const early = !startOverride && first < configured;
-  const dayStart = first < configured ? first : configured;
-  const asks: string[] = [];
-  if (early) {
-    asks.push(
-      `ASK start: first commit ${localTime(first)} is before ${config.start} - ask when work started, ` +
-        `rerun with --starts ${date}=HH:MM`,
-    );
-  }
-  commits
-    .filter((c) => breaks.some((b) => c.at > b.from && c.at < b.to))
-    .forEach((c) =>
-      asks.push(
-        `ASK break: commit ${clock(c.at, date)} ${c.repo} ${c.detail} falls inside a break - ` +
-          'ask for the correct break range and rerun',
-      ),
-    );
-  const labelled = carryWip(commits, wip);
-  labelled
-    .filter((c) => WIP.test(c.detail) && !c.followUp)
-    .forEach((c) =>
-      asks.push(
-        `ASK wip: ${localTime(c.at)} ${c.repo} ${c.branch} has no later non-WIP commit on its branch - ask what it was`,
-      ),
-    );
-  const pieces = labelled.flatMap((commit, i) => {
-    const stretch = { from: i === 0 ? dayStart : labelled[i - 1].at, to: commit.at };
-    const holes = [...meetings, ...breaks];
-    const parts = subtract(stretch, holes);
-    const workMinutes = parts.reduce((sum, p) => sum + minutes(p) - overlapMinutes(p, lunch), 0);
-    const answered = holes.some((m) => overlapMinutes(stretch, m) > 0);
-    if (!answered && workMinutes > LONG_GAP_MINUTES) {
-      asks.push(
-        `ASK gap: ${clock(stretch.from, date)}-${clock(stretch.to, date)} has ${Math.round(workMinutes)} min ` +
-          `without commits before ${commit.ticket} - ask whether it was a meeting or a break and when, ` +
-          `rerun with --meetings ${date}=HH:MM-HH:MM or --breaks ${date}=HH:MM-HH:MM`,
-      );
-    }
-    return parts.map((p, j) => ({
-      ...p,
-      ticket: commit.ticket,
-      meeting: false,
-      commits: j === parts.length - 1 ? [commit] : [],
-    }));
-  });
-  const meetingPieces = meetings.map((m) => ({ ...m, ticket: 'n/a', meeting: true, commits: [] }));
-  const blocks = mergePieces([...pieces, ...meetingPieces]).map((p) => describeBlock(p, lunch, date));
   const startNote = startOverride ? `${startOverride} (user)` : early ? `${localTime(first)} (first commit)` : `${config.start} (config)`;
   const wipNote = wip ? ` | continues WIP ${localDate(wip.at)} ${localTime(wip.at)} ${wip.ticket}: ${wip.detail}` : '';
   const header =
     `### ${date} | start ${startNote} | lunch ${localTime(lunch.from)}-${localTime(lunch.to)} | ` +
     `ends ${clock(commits.at(-1)!.at, date)}${wipNote}`;
-  return [header, ...blocks, ...asks].join('\n');
+  return [header, ...blocks.map((b) => describeBlock(b, date)), ...asks].join('\n');
 }
 
 function sessionsCommand(args: Map<string, string>): void {
@@ -454,8 +204,7 @@ function sessionsCommand(args: Map<string, string>): void {
   const { work, squash } = splitSquash(events);
   const days = [...byWorkDate(linkWipFollowUps(work).filter(inRange), boundary)];
   const plans = days.map(([date, commits], i) => {
-    const previousLast = days[i - 1]?.[1].at(-1);
-    const wip = previousLast && WIP.test(previousLast.detail) ? previousLast : undefined;
+    const wip = carriedWip(days[i - 1]?.[1]);
     const hours = hoursFor(config, date, lunches.get(date)?.[0]);
     return planDay(
       date,

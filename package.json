@@ -11,11 +11,11 @@
     "start": "node dist/index.js",
     "dev": "ts-node src/index.ts",
     "test": "jest && npm run test:worklog",
-    "test:worklog": "node --test .claude/skills/git-worklog/scripts/worklog.test.mts",
+    "test:worklog": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test .claude/skills/git-worklog/scripts/worklog.test.mts",
     "test:coverage": "jest --coverage",
     "typecheck": "tsc --noEmit && tsc -p .claude/skills/git-worklog",
     "uninstall": "ts-node scripts/uninstall.ts",
-    "worklog": "node .claude/skills/git-worklog/scripts/worklog.mts"
+    "worklog": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON .claude/skills/git-worklog/scripts/worklog.mts"
   },
   "dependencies": {
     "minimist": "1.2.8"
