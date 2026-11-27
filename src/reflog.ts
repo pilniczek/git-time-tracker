@@ -1,3 +1,5 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import type { DateRange } from './config';
 import { gitBin } from './platform';
@@ -8,11 +10,32 @@ import type { RawReflogEntry } from './events';
 const FORMAT = '%H|%gd|%gs|%an|%ae';
 const MIN_FIELDS = 5;
 
-export function readReflog(
-  repoPath: string,
-  range: DateRange,
-  authorEmail: string,
-): RawReflogEntry[] {
+const BRANCH_PREFIX = 'refs/heads/';
+
+function runGit(repoPath: string, args: string[]): string | undefined {
+  const result = spawnSync(gitBin, args, { cwd: repoPath, encoding: 'utf8', timeout: 10_000 });
+  return result.status === 0 ? result.stdout : undefined;
+}
+
+function linkedWorktreeHeads(repoPath: string): string[] {
+  const commonDir = runGit(repoPath, ['rev-parse', '--path-format=absolute', '--git-common-dir'])?.trim();
+  if (!commonDir) return [];
+  try {
+    return fs
+      .readdirSync(path.join(commonDir, 'worktrees'), { withFileTypes: true })
+      .filter((d) => d.isDirectory() && fs.existsSync(path.join(commonDir, 'worktrees', d.name, 'logs', 'HEAD')))
+      .map((d) => `worktrees/${d.name}/HEAD`);
+  } catch {
+    return [];
+  }
+}
+
+function localBranchRefs(repoPath: string): string[] {
+  const out = runGit(repoPath, ['for-each-ref', '--format=%(refname)', BRANCH_PREFIX]) ?? '';
+  return out.split('\n').filter(Boolean);
+}
+
+function readRefReflog(repoPath: string, ref: string): string | undefined {
   const result = spawnSync(
     gitBin,
     [
@@ -23,7 +46,8 @@ export function readReflog(
       // --author and --after/--before are intentionally omitted: both use the
       // commit author date, which is wrong for CHECKOUT/MERGE/REBASE events.
       // Date and author filtering is done in parseReflogOutput instead.
-      'HEAD',
+      ref,
+      '--',
     ],
     {
       cwd: repoPath,
@@ -41,10 +65,56 @@ export function readReflog(
         console.error(`git-time-tracker: ${repoPath}: ${stderr}`);
       }
     }
-    return [];
+    return undefined;
+  }
+  return result.stdout;
+}
+
+function dedupeKey(entry: RawReflogEntry): string {
+  return `${entry.hash}|${entry.timestamp}|${entry.subject}|${entry.isSeed ? 'seed' : ''}`;
+}
+
+export function readReflog(
+  repoPath: string,
+  range: DateRange,
+  authorEmail: string,
+): RawReflogEntry[] {
+  const refs = ['HEAD', ...linkedWorktreeHeads(repoPath), ...localBranchRefs(repoPath)];
+  const unique = new Map<string, RawReflogEntry>();
+
+  for (const ref of refs) {
+    const raw = readRefReflog(repoPath, ref);
+    if (!raw) continue;
+    const branch = ref.startsWith(BRANCH_PREFIX) ? ref.slice(BRANCH_PREFIX.length) : undefined;
+    for (const entry of parseReflogOutput(raw, repoPath, range, authorEmail)) {
+      const tagged = branch && /^commit[:\s(]/.test(entry.subject) ? { ...entry, branch } : entry;
+      const key = dedupeKey(tagged);
+      if (!unique.get(key)?.branch) unique.set(key, tagged);
+    }
   }
 
-  return parseReflogOutput(result.stdout, repoPath, range, authorEmail);
+  const seen = new Set([...unique.values()].map((e) => e.hash));
+  const missing = readCommitLog(repoPath, range, authorEmail).filter((e) => !seen.has(e.hash));
+  return [...unique.values(), ...missing];
+}
+
+function readCommitLog(repoPath: string, range: DateRange, authorEmail: string): RawReflogEntry[] {
+  const out = runGit(repoPath, [
+    'log',
+    '--all',
+    '--format=%H|%cd|%ae|%s',
+    '--date=iso',
+    `--since=${range.from} 00:00:00`,
+    `--until=${range.to} 23:59:59`,
+  ]);
+  if (!out) return [];
+  return out
+    .split('\n')
+    .map((line) => line.split('|'))
+    .filter((parts) => parts.length >= 4)
+    .map(([hash = '', timestamp = '', email = '', ...subject]) => ({ hash, timestamp, email, message: subject.join('|') }))
+    .filter((c) => c.email === authorEmail && inDateRange(c.timestamp, range))
+    .map((c) => ({ hash: c.hash, subject: `commit: ${c.message}`, timestamp: c.timestamp, repoPath }));
 }
 
 interface ParsedLine {

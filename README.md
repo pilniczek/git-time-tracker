@@ -356,7 +356,17 @@ Tests live in `test/` and use Jest + ts-jest. Each module has a dedicated test f
 
 ## How it works
 
-git-time-tracker uses `git log -g` (reflog walk) to read HEAD history for a given day window and author. This is the only way to capture both commits and branch checkouts retroactively without any prior setup — the reflog is always written by Git itself.
+git-time-tracker uses `git log -g` (reflog walk) to read HEAD history for a given day window and author. This is the only way to capture both commits and branch checkouts retroactively without any prior setup - the reflog is always written by Git itself.
+
+Reflogs read per repository:
+
+- `HEAD` of the main checkout
+- `HEAD` of every linked worktree (`git worktree add`, e.g. `.claude/worktrees/*`) - each worktree keeps its own HEAD reflog
+- every local branch (`refs/heads/*`) - lives in the main `.git`, so it survives a deleted worktree until the branch itself is deleted; commits found here carry that branch name
+
+A commit recorded by several reflogs is shown once.
+
+Fallback: `git log --all` by committer date adds your commits with no reflog trace in the window (worktree and branch both deleted, or committed on another machine). These rows have no checkout or branch context.
 
 The author is resolved automatically from `git config user.email`, so each developer sees only their own activity:
 

@@ -54,6 +54,7 @@ export interface RawReflogEntry {
   subject: string;
   timestamp: string;
   repoPath: string;
+  branch?: string;
   isSeed?: boolean;
 }
 
@@ -118,6 +119,7 @@ export function parseEvent(entry: RawReflogEntry): NormalizedEvent | null {
         repoPath: entry.repoPath,
         hash: entry.hash,
         ...extract(match),
+        ...(entry.branch ? { branch: entry.branch } : {}),
         ...(entry.isSeed ? { isSeed: true } : {}),
       };
     }

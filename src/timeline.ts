@@ -63,7 +63,7 @@ export function annotateCommitBranches(entries: TimelineEntry[]): TimelineEntry[
       currentBranch.delete(e.repoPath);
       return e;
     }
-    if (!isCommitType(e.type)) return e;
+    if (!isCommitType(e.type) || e.branch) return e;
 
     let branch = currentBranch.get(e.repoPath);
     if (!branch && isWipMessage(e.message)) {

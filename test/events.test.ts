@@ -20,6 +20,11 @@ function entry(subject: string): RawReflogEntry {
 }
 
 describe('parseEvent', () => {
+  it('keeps the branch recorded by the reflog entry', () => {
+    const e = parseEvent({ ...entry('commit: Add JWT middleware'), branch: 'feature/x' });
+    expect(e?.branch).toBe('feature/x');
+  });
+
   describe('COMMIT', () => {
     it('parses a standard commit', () => {
       const e = parseEvent(entry('commit: Add JWT middleware'));

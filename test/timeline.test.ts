@@ -78,6 +78,19 @@ describe('annotateCommitBranches', () => {
     expect(result[1]?.branch).toBe('feature/auth');
   });
 
+  it('keeps a branch already known from the branch reflog over the checkout state', () => {
+    const events: NormalizedEvent[] = [
+      base({
+        type: 'CHECKOUT',
+        timestamp: new Date('2026-04-22T09:00:00Z'),
+        toBranch: 'main',
+      }),
+      base({ timestamp: new Date('2026-04-22T10:00:00Z'), message: 'worktree work', branch: 'feature/x' }),
+    ];
+    const result = annotateCommitBranches(events);
+    expect(result[1]?.branch).toBe('feature/x');
+  });
+
   it('isolates branch state per repo', () => {
     const events: NormalizedEvent[] = [
       base({
