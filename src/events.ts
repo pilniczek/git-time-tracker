@@ -87,7 +87,7 @@ const PATTERNS: Pattern[] = [
   },
   {
     // Detached HEAD: target is a raw commit SHA, not a branch name.
-    regex: /^checkout: moving from (.+) to ([0-9a-f]{40})$/,
+    regex: /^checkout: moving from (.+) to ([0-9a-f]{7,40})$/,
     type: 'CHECKOUT_DETACHED',
     extract: (m) => ({ toBranch: m[2] }),
   },

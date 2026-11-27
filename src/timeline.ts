@@ -9,6 +9,13 @@ export function buildTimeline(events: NormalizedEvent[]): TimelineEntry[] {
   return [...events].sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
 }
 
+const UNTRACKED_CHECKOUT_TARGETS = new Set(['main', 'master']);
+
+export function isShownEvent(event: NormalizedEvent): boolean {
+  if (event.type === 'CHECKOUT_DETACHED') return false;
+  return !(event.type === 'CHECKOUT' && UNTRACKED_CHECKOUT_TARGETS.has(event.toBranch ?? ''));
+}
+
 export function isWipMessage(msg: string | undefined): boolean {
   return /^wip$/i.test((msg ?? '').trim());
 }

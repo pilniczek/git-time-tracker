@@ -5,6 +5,7 @@ import {
   annotateCommitBranches,
   buildRepoDisplayNames,
   buildTimeline,
+  isShownEvent,
   type TimelineEntry,
 } from './timeline';
 
@@ -17,7 +18,7 @@ export function buildTimelineForRange(config: Config, range: DateRange): Timelin
   // Seed entries are pre-window CHECKOUTs included only so the annotator
   // can resolve the branch for in-window commits. Drop them before display.
   return annotateCommitBranches(buildTimeline(entries))
-    .filter((e) => !e.isSeed)
+    .filter((e) => !e.isSeed && isShownEvent(e))
     .map((e) => ({
       ...e,
       repoName: displayNames.get(e.repoPath) ?? e.repoName,

@@ -76,6 +76,11 @@ describe('parseEvent', () => {
       expect(e?.toBranch).toBe('d0b9e0d3282d399944388389e603e6355cd40d7c');
     });
 
+    it('parses a detached-HEAD checkout to an abbreviated SHA', () => {
+      const e = parseEvent(entry('checkout: moving from d894642904f58871ca571118f2790a887373feff to 14e1fc9'));
+      expect(e?.type).toBe('CHECKOUT_DETACHED');
+    });
+
     it('does not treat a branch name containing hex chars as detached', () => {
       const e = parseEvent(entry('checkout: moving from master to feature/abc123'));
       expect(e?.type).toBe('CHECKOUT');

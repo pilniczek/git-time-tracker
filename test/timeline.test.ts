@@ -1,4 +1,4 @@
-import { annotateCommitBranches, buildTimeline, buildRepoDisplayNames } from '../src/timeline';
+import { annotateCommitBranches, buildTimeline, buildRepoDisplayNames, isShownEvent } from '../src/timeline';
 import type { NormalizedEvent } from '../src/events';
 
 function event(isoTime: string, repo = 'repo-a'): NormalizedEvent {
@@ -192,5 +192,29 @@ describe('buildRepoDisplayNames', () => {
 
   it('returns empty map for empty repo list', () => {
     expect(buildRepoDisplayNames([], ['/work/projects']).size).toBe(0);
+  });
+});
+
+describe('isShownEvent', () => {
+  const at = (overrides: Partial<NormalizedEvent>): NormalizedEvent => ({
+    type: 'CHECKOUT',
+    timestamp: new Date('2026-04-22T10:00:00Z'),
+    repoName: 'repo',
+    repoPath: '/projects/repo',
+    hash: 'h',
+    ...overrides,
+  });
+
+  it.each(['main', 'master'])('hides checkouts to %s', (toBranch) => {
+    expect(isShownEvent(at({ toBranch }))).toBe(false);
+  });
+
+  it('hides detached checkouts', () => {
+    expect(isShownEvent(at({ type: 'CHECKOUT_DETACHED', toBranch: '14e1fc9' }))).toBe(false);
+  });
+
+  it('keeps checkouts to feature branches and every non-checkout event', () => {
+    expect(isShownEvent(at({ toBranch: 'feature/main-menu' }))).toBe(true);
+    expect(isShownEvent(at({ type: 'COMMIT', message: 'x' }))).toBe(true);
   });
 });

@@ -244,12 +244,14 @@ The `CHECKOUT` detail shows the **target branch only** — that's the branch you
 | `commit (amend): <msg>` | `COMMIT (amend)` |
 | `commit (initial): <msg>` | `COMMIT (initial)` |
 | `commit (merge): <msg>` | `COMMIT (merge)` — e.g. committing after resolving a merge conflict |
-| `checkout: moving from <A> to <branch>` | `CHECKOUT` |
-| `checkout: moving from <A> to <sha>` | `CHECKOUT (detached)` — detached HEAD; detail shows the short SHA |
+| `checkout: moving from <A> to <branch>` | `CHECKOUT`, hidden when `<branch>` is `main` or `master` |
+| `checkout: moving from <A> to <sha>` | hidden - detached HEAD (full or abbreviated SHA) |
 | `merge <branch>: <msg>` | `MERGE` |
 | `rebase -i (finish): returning to refs/heads/<b>` | `REBASE` |
 
 Reset events are excluded — they are internal operations, not work milestones.
+
+Hidden checkouts still set the current branch for later commits; they are only left out of the output.
 
 ### WIP commits
 
