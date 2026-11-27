@@ -38,6 +38,7 @@ export interface Config {
   maxDepth: number;
   port: number;
   configPath: string;
+  worklog?: WorklogConfig;
 }
 
 export interface CliArgs {
@@ -230,6 +231,7 @@ export function loadConfig(args: CliArgs): Config {
     maxDepth: fileConfig.maxDepth ?? 5,
     port: args.port ?? fileConfig.port ?? 3456,
     configPath: configFilePath,
+    ...(fileConfig.worklog ? { worklog: fileConfig.worklog } : {}),
   };
 }
 

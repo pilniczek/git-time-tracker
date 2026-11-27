@@ -52,7 +52,7 @@ Options:
                   and defaults the format to markdown.
   --ui            Launch interactive UI in browser
   --port <n>      Port for web server (default: 3456)
-  --format <fmt>  table | json | csv | markdown  (default: table)
+  --format <fmt>  table | json | csv | markdown | html  (default: table)
   --no-color      Disable ANSI colours
   --discover      Scan roots[] for git repositories, write repos[] to config
   --init          Interactive setup wizard (includes --discover automatically)
@@ -180,7 +180,7 @@ function runTimeline(config: Config): void {
   const useColor = args.color !== false && !toFile;
 
   const timeline = buildTimelineForRange(config, range);
-  const output = renderTimeline(timeline, range, format, useColor);
+  const output = renderTimeline(timeline, range, format, useColor, config.worklog);
 
   if (!toFile) {
     console.log(output);

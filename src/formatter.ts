@@ -90,11 +90,15 @@ export interface DayGroup {
  * outside the range are still emitted if an entry lands there (possible when
  * the repo's git offset differs from the machine's), so nothing is silently lost.
  */
-export function groupByDay(entries: TimelineEntry[], range: DateRange): DayGroup[] {
+export function groupByDay(
+  entries: TimelineEntry[],
+  range: DateRange,
+  dayOf: (entry: TimelineEntry) => string = (entry) => localDay(entry.timestamp),
+): DayGroup[] {
   const buckets = new Map<string, TimelineEntry[]>();
   for (const day of eachDay(range)) buckets.set(day, []);
   for (const entry of entries) {
-    const day = localDay(entry.timestamp);
+    const day = dayOf(entry);
     const bucket = buckets.get(day);
     if (bucket) bucket.push(entry);
     else buckets.set(day, [entry]);
@@ -172,6 +176,16 @@ export interface TimelineDocument {
   total: string;
 }
 
+export function toTimelineRow(entry: TimelineEntry): TimelineRow {
+  return {
+    type: entry.type,
+    time: formatTime(entry.timestamp),
+    repo: entry.repoName,
+    label: EVENT_LABEL[entry.type] ?? entry.type,
+    detail: formatDetail(entry),
+  };
+}
+
 export function buildDocument(entries: TimelineEntry[], range: DateRange): TimelineDocument {
   const groups = groupByDay(entries, range);
   const sectioned = perDaySections(groups);
@@ -183,13 +197,7 @@ export function buildDocument(entries: TimelineEntry[], range: DateRange): Timel
     total: summarizeRange(entries, range),
     sections: groups.map((group) => ({
       ...(sectioned ? { heading: dayHeading(group.date) } : {}),
-      rows: group.entries.map((entry) => ({
-        type: entry.type,
-        time: formatTime(entry.timestamp),
-        repo: entry.repoName,
-        label: EVENT_LABEL[entry.type] ?? entry.type,
-        detail: formatDetail(entry),
-      })),
+      rows: group.entries.map(toTimelineRow),
       ...(sectioned && group.entries.length > 0
         ? { summary: summarize(group.entries.length, countRepos(group.entries)) }
         : {}),
@@ -287,4 +295,12 @@ export function formatMarkdown(entries: TimelineEntry[], range: DateRange): stri
   const body = tableBodyLines(doc, false).join('\n');
   const fence = fenceFor(body);
   return [`# ${doc.title}`, '', `${fence}text`, body, fence].join('\n');
+}
+
+const SQUASH_MARKER = /^(?:(?:fixup|amend|squash)! )+/;
+const LEADING_EMOJI = /^(?:\p{Extended_Pictographic}(?:️|‍\p{Extended_Pictographic})*\s*)+/u;
+const TICKET_PREFIX = /^SST-\d+:\s*/;
+
+export function copyText(message: string): string {
+  return message.replace(SQUASH_MARKER, '').replace(LEADING_EMOJI, '').replace(TICKET_PREFIX, '').trim();
 }

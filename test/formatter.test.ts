@@ -1,6 +1,7 @@
 import {
   EVENT_LABEL,
   buildDocument,
+  copyText,
   formatCsv,
   formatDetail,
   formatJson,
@@ -328,5 +329,18 @@ describe('markdown and table share one document structure', () => {
       expect(table).toContain(column.toUpperCase());
       expect(markdown).toContain(column.toUpperCase());
     }
+  });
+});
+
+describe('copyText', () => {
+  it.each([
+    ['👷 SST-10975: switch client and qa', 'switch client and qa'],
+    ['🔖 v0.7.15', 'v0.7.15'],
+    ['fixup! ✨ SST-11002: x', 'x'],
+    ['♻️ SST-1: a', 'a'],
+    ['Merged PR 61057: create car from model', 'Merged PR 61057: create car from model'],
+    ['plain message', 'plain message'],
+  ])('%s -> %s', (message, expected) => {
+    expect(copyText(message)).toBe(expected);
   });
 });

@@ -65,6 +65,7 @@ git-time-tracker --ui --date 2026-04-21
 git-time-tracker --format json
 git-time-tracker --format csv
 git-time-tracker --format markdown
+git-time-tracker --format html --out
 
 # Disable ANSI colours
 git-time-tracker --no-color
@@ -80,7 +81,7 @@ git-time-tracker --no-color
 | `--out [path]` | Write the result to a file instead of stdout (see [Report files](#report-files)) |
 | `--ui` | Open interactive web UI in browser, starting on `--date` / `--from` (default: today) |
 | `--port <n>` | Port for web server (default: `3456`) |
-| `--format <fmt>` | `table` (default), `json`, `csv`, or `markdown` |
+| `--format <fmt>` | `table` (default), `json`, `csv`, `markdown`, or `html` |
 | `--no-color` | Disable ANSI colours |
 | `--discover` | Scan `roots[]` for git repositories and save them to config |
 | `--dir <path>` | Add a root directory for this invocation (can be repeated) |
@@ -142,6 +143,15 @@ Grouping is driven by the data, not the flags: headings and per-day counts appea
 
 A GFM pipe table was deliberately rejected: it reflows the columns to fit the widest cell and cannot show the day rules, so long branch names make it unreadable. The fenced block is byte-identical to what the terminal prints (minus ANSI colours), which also means both formats are one implementation - `formatMarkdown` embeds the table renderer's own output rather than re-describing the layout.
 
+`html` is a standalone page for filling a timesheet. Per day:
+
+- table with same rows and columns as `markdown`, plus checkbox at row start
+- copy button at start of commit message: copies `<repo>: <message>`, message without leading `fixup!`/`amend!`/`squash!`, emoji and `SST-<id>:` prefix (`👷 SST-10975: switch client and qa` in `dise-app` -> `dise-app: switch client and qa`, `🔖 v0.7.15` -> `dise-lib-ui: v0.7.15`)
+- list `SST-<id> - <hours> h` left of table, sticky while table scrolls: estimated time per ticket (`none?` when day has no commits), quarter hours, same time model as [`git-worklog` skill](#worklog-skill) (`src/worktime.ts`) without its `ASK` corrections; only when config has `worklog` section
+- `<hr>` between days
+
+With `worklog` config, days split at `dayBoundary` (night work stays under evening before), so table and estimates cover same commits. Ticks are saved into the HTML file itself: Chrome or Edge asks once for write access to the file on first tick; other browsers show it read-only.
+
 `json` and `csv` stay flat, since each row already carries its own date. The CSV has a `date` column alongside the full ISO `time`, so a range export pivots per day in a spreadsheet.
 
 ## Report files
@@ -159,13 +169,13 @@ git-time-tracker/
 
 The file is named after the range (`<from>_<to>.<ext>`), or just the day for a single date. `reports/` is listed in this repository's `.gitignore`, and the tool also drops a `reports/.gitignore` containing `*` on first write - so generated timelines stay out of git even if the package is vendored into a repository whose `.gitignore` it does not control.
 
-Bare `--out` defaults to `--format markdown`. With an explicit path, the format is inferred from the extension (`.md`, `.json`, `.csv`, `.txt`); an explicit `--format` always wins:
+Bare `--out` defaults to `--format markdown`. With an explicit path, the format is inferred from the extension (`.md`, `.json`, `.csv`, `.txt`, `.html`); an explicit `--format` always wins:
 
 ```sh
 git-time-tracker --from 2026-04-01 --to 2026-04-21 --out ~/timesheets/april.csv
 ```
 
-`--out` is ignored by `--ui`, which serves the timeline over HTTP instead. `--format` values other than the four listed are rejected with an error rather than silently falling back.
+`--out` is ignored by `--ui`, which serves the timeline over HTTP instead. `--format` values other than the five listed are rejected with an error rather than silently falling back.
 
 ## Config file
 
@@ -203,7 +213,7 @@ The config file is created automatically by `--init`. You can also edit it by ha
 
 Run `git-time-tracker --discover` after adding new projects to update `repos`.
 
-`worklog` - optional working hours for the [`git-worklog` skill](#worklog-skill). The tracker itself ignores this key, and `--init` keeps an existing `worklog` section when you run it again.
+`worklog` - optional working hours for the [`git-worklog` skill](#worklog-skill) and the `html` estimates. Other formats ignore this key, and `--init` keeps an existing `worklog` section when you run it again.
 
 ## Example output
 

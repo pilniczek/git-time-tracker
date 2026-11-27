@@ -25,7 +25,7 @@ const ENTRY: NormalizedEvent = {
 
 describe('format registry', () => {
   it('covers every advertised format', () => {
-    expect(OUTPUT_FORMATS).toEqual(['table', 'json', 'csv', 'markdown']);
+    expect(OUTPUT_FORMATS).toEqual(['table', 'json', 'csv', 'markdown', 'html']);
   });
 
   it('maps each format to a distinct extension', () => {

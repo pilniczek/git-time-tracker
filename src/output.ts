@@ -1,13 +1,14 @@
-import { CliArgsError, type DateRange } from './config';
+import { CliArgsError, type DateRange, type WorklogConfig } from './config';
 import { formatCsv, formatJson, formatMarkdown, formatTable } from './formatter';
+import { formatHtml } from './html';
 import type { TimelineEntry } from './timeline';
 
-export type OutputFormat = 'table' | 'json' | 'csv' | 'markdown';
+export type OutputFormat = 'table' | 'json' | 'csv' | 'markdown' | 'html';
 
 interface FormatSpec {
   /** File extension used when the result is written with `--out`. */
   extension: string;
-  render: (entries: TimelineEntry[], range: DateRange, useColor: boolean) => string;
+  render: (entries: TimelineEntry[], range: DateRange, useColor: boolean, worklog?: WorklogConfig) => string;
 }
 
 /**
@@ -20,6 +21,7 @@ const FORMATS: Record<OutputFormat, FormatSpec> = {
   json: { extension: 'json', render: (entries) => formatJson(entries) },
   csv: { extension: 'csv', render: (entries) => formatCsv(entries) },
   markdown: { extension: 'md', render: (entries, range) => formatMarkdown(entries, range) },
+  html: { extension: 'html', render: (entries, range, _useColor, worklog) => formatHtml(entries, range, worklog) },
 };
 
 export const OUTPUT_FORMATS = Object.keys(FORMATS) as OutputFormat[];
@@ -67,6 +69,7 @@ export function renderTimeline(
   range: DateRange,
   format: OutputFormat,
   useColor: boolean,
+  worklog?: WorklogConfig,
 ): string {
-  return FORMATS[format].render(entries, range, useColor);
+  return FORMATS[format].render(entries, range, useColor, worklog);
 }
